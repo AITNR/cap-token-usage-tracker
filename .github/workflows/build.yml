@@ -164,7 +164,9 @@ jobs:
   build-linux-amd64:
     name: Linux amd64 (.so)
     needs: prepare
-    runs-on: ubuntu-latest
+    # Keep the C toolchain stable: ubuntu-latest moved to 26.04, whose GCC 15
+    # emits VEX/AVX instructions in cgo runtime C code and breaks pre-AVX CPUs.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -178,11 +180,18 @@ jobs:
           CGO_ENABLED: "1"
           GOOS: linux
           GOARCH: amd64
+          GOAMD64: v1
+          # Pin the C instruction set baseline as well: Go's GOAMD64 does not
+          # constrain code emitted by the C compiler for the cgo runtime.
+          CGO_CFLAGS: "-O2 -g -march=x86-64 -mtune=generic"
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           go build -buildmode=c-shared -trimpath -buildvcs=false \
             -ldflags="-s -w -X github.com/AITNR/cap-token-usage-tracker/internal/plugin.version=${VERSION}" \
             -o "${{ env.PLUGIN_ID }}.so" .
+
+      - name: Verify baseline instruction set
+        run: bash scripts/verify-linux-amd64.sh "${{ env.PLUGIN_ID }}.so"
 
       - name: Create zip
         run: |
